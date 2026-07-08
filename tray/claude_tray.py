@@ -426,7 +426,11 @@ StartupNotify=false
         # Ensure systemd service file exists for bot management
         start_script = os.path.join(BOT_DIR, "linux-start.sh")
         subprocess.run(["/bin/bash", start_script, "--regen-service"], capture_output=True)
-        subprocess.run(["loginctl", "enable-linger"], capture_output=True)
+        # Plain loginctl enable-linger requires polkit admin auth and silently
+        # no-ops without it (no TTY here for sudo), so use pkexec to trigger
+        # a graphical auth prompt instead. Without this, the bot won't
+        # auto-start on boot even though autostart looks "enabled".
+        subprocess.run(["pkexec", "loginctl", "enable-linger", os.environ.get("USER", "")], capture_output=True)
     icon.menu = create_menu()
 
 

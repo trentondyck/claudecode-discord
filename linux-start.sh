@@ -86,6 +86,7 @@ if [ "$1" = "--regen-service" ]; then
 Description=Claude Discord Bot
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -98,7 +99,6 @@ ExecStart=$NODE_BIN $SCRIPT_DIR/dist/index.js
 ExecStopPost=/bin/bash -c 'rm -f $SCRIPT_DIR/.bot.lock'
 Restart=on-failure
 RestartSec=10
-StartLimitIntervalSec=0
 StandardOutput=append:$SCRIPT_DIR/bot.log
 StandardError=append:$SCRIPT_DIR/bot-error.log
 
@@ -180,6 +180,7 @@ cat > "$SERVICE_FILE" << EOF
 Description=Claude Discord Bot
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -192,7 +193,6 @@ ExecStart=$NODE_BIN $SCRIPT_DIR/dist/index.js
 ExecStopPost=/bin/bash -c 'rm -f $SCRIPT_DIR/.bot.lock'
 Restart=on-failure
 RestartSec=10
-StartLimitIntervalSec=0
 StandardOutput=append:$SCRIPT_DIR/bot.log
 StandardError=append:$SCRIPT_DIR/bot-error.log
 
@@ -248,7 +248,14 @@ if [ "$HAS_GUI" = false ]; then
     # Headless: no tray available, start bot directly
     if is_env_configured; then
         systemctl --user enable "$SERVICE_NAME" 2>/dev/null
-        loginctl enable-linger 2>/dev/null
+        # loginctl enable-linger requires polkit admin auth; plain (non-root)
+        # calls silently no-op, which is why the bot previously didn't survive
+        # reboots without a manual restart. sudo can prompt here since this
+        # runs in an interactive terminal.
+        if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != "yes" ]; then
+            sudo loginctl enable-linger "$USER" || \
+                echo "⚠ Could not enable lingering — bot won't auto-start on boot until you run: sudo loginctl enable-linger $USER"
+        fi
         systemctl --user start "$SERVICE_NAME"
         echo "🟢 Bot started in background (headless mode)"
     else

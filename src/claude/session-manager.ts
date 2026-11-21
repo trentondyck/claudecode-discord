@@ -13,6 +13,7 @@ import {
 } from "../db/database.js";
 import { getConfig } from "../utils/config.js";
 import { L } from "../utils/i18n.js";
+import { transcriptExists } from "./transcripts.js";
 import {
   createToolApprovalEmbed,
   createAskUserQuestionEmbed,
@@ -150,7 +151,19 @@ class SessionManager {
     // If no in-memory session, check DB for previous session_id (for bot restart resume)
     const dbSession = !existingSession ? getSession(channelId) : undefined;
     const dbId = existingSession?.dbId ?? dbSession?.id ?? randomUUID();
-    const resumeSessionId = existingSession?.sessionId ?? dbSession?.session_id ?? undefined;
+    let resumeSessionId = existingSession?.sessionId ?? dbSession?.session_id ?? undefined;
+
+    // The stored id can outlive its transcript (Claude Code deletes old ones). Resuming it would
+    // fail this and every later message with "No conversation found with session ID", so start a
+    // fresh conversation instead, and say why the earlier context is gone.
+    if (resumeSessionId && !transcriptExists(resumeSessionId)) {
+      console.warn(`[session] ${channelId}: transcript for ${resumeSessionId} no longer exists; starting a new session`);
+      resumeSessionId = undefined;
+      await channel.send(L(
+        "ℹ️ This channel's previous conversation is no longer on disk (Claude Code deletes old transcripts), so this starts a new one.",
+        "ℹ️ 이 채널의 이전 대화 기록이 더 이상 없어서(Claude Code는 오래된 기록을 삭제합니다) 새 대화를 시작합니다.",
+      ));
+    }
 
     // Update status to online
     upsertSession(dbId, channelId, resumeSessionId ?? null, "online");

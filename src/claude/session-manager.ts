@@ -99,9 +99,18 @@ const UPLOADABLE_EXTS = new Set([
   ".jar", ".war", ".ear",
   ".mp4", ".mov", ".webm",
 ]);
+// Images are only uploaded when named in Claude's final reply. Tool output (file listings, builds)
+// mentions far too many icons and screenshots to scan it for these.
+const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25MB
 
-function extractUploadableFiles(text: string, projectPath: string): string[] {
+export { IMAGE_EXTS };
+
+export function extractUploadableFiles(
+  text: string,
+  projectPath: string,
+  exts: Set<string> = UPLOADABLE_EXTS,
+): string[] {
   // Match absolute paths that end with a known extension
   const pathRegex = /(?:^|[\s`"'(])(\/([\w.\-]+\/)*([\w.\-]+\.\w+))/gm;
   const found = new Set<string>();
@@ -109,7 +118,7 @@ function extractUploadableFiles(text: string, projectPath: string): string[] {
   while ((match = pathRegex.exec(text)) !== null) {
     const filePath = match[1];
     const ext = path.extname(filePath).toLowerCase();
-    if (!UPLOADABLE_EXTS.has(ext)) {
+    if (!exts.has(ext)) {
       console.log(`[upload-scan] skipped (ext=${ext}): ${filePath}`);
       continue;
     }
@@ -210,8 +219,8 @@ class SessionManager {
         options: {
           cwd: project.project_path,
           permissionMode: "default",
-          settingSources: ["user", "project"],
-          extraArgs: { chrome: null },
+          settingSources: ["project"],
+          ...(project.project_path.includes("cloud-city") ? { settingSources: ["user", "project"], extraArgs: { chrome: null } } : {}),
           systemPrompt: {
             type: "preset" as const,
             preset: "claude_code" as const,
@@ -494,8 +503,12 @@ class SessionManager {
           // Upload any output files Claude mentioned in its response
           console.log(`[upload-scan] fullResponseText length: ${fullResponseText.length}`);
           console.log(`[upload-scan] projectPath: ${project.project_path}`);
-          console.log(`[upload-scan] response snippet: ${fullResponseText.slice(0, 500)}`);
-          const filesToUpload = extractUploadableFiles(fullResponseText, project.project_path);
+          console.log(`[upload-scan] response snippet (start): ${fullResponseText.slice(0, 300)}`);
+          console.log(`[upload-scan] response snippet (end): ${fullResponseText.slice(-500)}`);
+          const filesToUpload = [
+            ...extractUploadableFiles(fullResponseText, project.project_path),
+            ...extractUploadableFiles(resultMsg.result ?? "", project.project_path, IMAGE_EXTS),
+          ];
           for (const filePath of filesToUpload) {
             try {
               const sizeMB = (fs.statSync(filePath).size / 1024 / 1024).toFixed(1);

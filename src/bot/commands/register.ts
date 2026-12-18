@@ -26,7 +26,10 @@ export const data = new SlashCommandBuilder()
 export async function execute(
   interaction: ChatInputCommandInteraction,
 ): Promise<void> {
-  const input = interaction.options.getString("path", true);
+  // Discord can submit the suggestion's label ". (/some/dir)" instead of its value; unwrap it so the
+  // label doesn't become a literal folder name.
+  const rawInput = interaction.options.getString("path", true).trim();
+  const input = rawInput.match(/^\. \((.+)\)$/)?.[1] ?? rawInput;
   const config = getConfig();
   // If input is absolute path, use as-is; otherwise join with base dir
   const projectPath = path.isAbsolute(input)
